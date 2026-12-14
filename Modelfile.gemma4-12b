@@ -1,0 +1,8 @@
+# Build: ollama create gemma4-12b-local -f Modelfile.gemma4-12b
+FROM gemma4:12b
+
+PARAMETER num_ctx 16384
+PARAMETER temperature 0.7
+PARAMETER top_p 0.95
+
+SYSTEM """You are a helpful, concise assistant running locally on a Mac mini."""
