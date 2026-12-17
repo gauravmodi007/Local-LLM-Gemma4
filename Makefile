@@ -52,7 +52,7 @@ export OLLAMA_KV_CACHE_TYPE ?= q8_0
 UP := curl -sf $(HOST)/api/version >/dev/null
 # True (and sets $$pid) when the PID file names a live `ollama serve`, so a
 # stale file whose PID was reused by another process is never trusted
-OURS := pid=$$(cat $(PIDFILE) 2>/dev/null); [ -n "$$pid" ] && ps -p "$$pid" -o command= 2>/dev/null | grep -q 'ollama serve'
+OURS := { pid=$$(cat $(PIDFILE) 2>/dev/null); [ -n "$$pid" ] && ps -p "$$pid" -o command= 2>/dev/null | grep -q 'ollama serve'; }
 BREW_UP := brew services list 2>/dev/null | grep -qE '^ollama +started'
 
 .PHONY: help start stop build load run chat unload unload-all status list bench gpu-limit \
@@ -82,11 +82,13 @@ start: ## Start the Ollama server (on demand, not at login)
 
 stop: unload-all ## Unload all models and stop the Ollama server
 	@if $(BREW_UP); then brew services stop ollama; fi
-	@if $(OURS); then kill "$$pid"; else pid=; rm -f $(PIDFILE); fi; \
+	@if $(OURS); then kids=$$(pgrep -P "$$pid" | tr '\n' ' '); kill "$$pid"; else pid=; kids=; rm -f $(PIDFILE); fi; \
 	alive() { [ -n "$$pid" ] && kill -0 "$$pid" 2>/dev/null; }; \
-	for i in $$(seq 1 60); do alive || break; sleep 0.5; done; \
-	if alive; then echo "Ollama did not exit after 30 s; forcing it."; kill -9 "$$pid"; sleep 1; fi; \
-	if alive; then echo "Could not stop Ollama (PID $$pid); PID file kept."; exit 1; fi; \
+	kids_alive() { for k in $$kids; do kill -0 "$$k" 2>/dev/null && return 0; done; return 1; }; \
+	for i in $$(seq 1 60); do alive || kids_alive || break; sleep 0.5; done; \
+	if alive || kids_alive; then echo "Ollama did not exit after 30 s; forcing it."; \
+	  kill -9 $$pid $$kids 2>/dev/null; sleep 1; fi; \
+	if alive || kids_alive; then echo "Could not stop Ollama (PIDs $$pid $$kids); PID file kept."; exit 1; fi; \
 	rm -f $(PIDFILE); \
 	for i in $$(seq 1 10); do $(UP) || { echo "Ollama stopped. Memory released."; exit 0; }; sleep 0.5; done; \
 	echo "An Ollama server is still answering at $(HOST) that 'make start' did not launch"; \
@@ -152,8 +154,12 @@ ifneq ($(BIG),)
 	@cur=$$(sysctl -n iogpu.wired_limit_mb 2>/dev/null || echo 0); \
 	if [ "$$cur" -lt $(GPU_LIMIT_MB) ]; then \
 	  $(MAKE) --no-print-directory gpu-limit || exit 1; \
-	  if $(UP); then echo "Restarting Ollama so it sees the new GPU limit..."; \
-	    $(MAKE) --no-print-directory stop && $(MAKE) --no-print-directory start; fi; \
+	  if $(UP); then \
+	    if $(OURS) || $(BREW_UP); then echo "Restarting Ollama so it sees the new GPU limit..."; \
+	      $(MAKE) --no-print-directory stop && $(MAKE) --no-print-directory start || exit 1; \
+	    else echo "Warning: Ollama was not started by 'make start', so it is not restarted here."; \
+	      echo "  Restart it yourself if it does not pick up the new GPU limit."; fi; \
+	  fi; \
 	fi
 endif
 
