@@ -11,9 +11,10 @@
 ```sh
 # 1. Runtime
 brew install ollama uv
-brew services start ollama            # serves http://localhost:11434
+make start                            # serves http://localhost:11434 on demand (not the brew service)
 
-# 2. Tuning (add to ~/.zshrc; for the brew service, also `launchctl setenv` then restart it)
+# 2. Tuning: `make start` already sets flash attention and the q8_0 KV cache.
+#    To run `ollama serve` by hand instead, add these to ~/.zshrc:
 export OLLAMA_FLASH_ATTENTION=1
 export OLLAMA_KV_CACHE_TYPE=q8_0
 export OLLAMA_KEEP_ALIVE=30m
